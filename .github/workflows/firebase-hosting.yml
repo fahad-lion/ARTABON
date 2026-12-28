@@ -1,0 +1,44 @@
+name: Deploy ARTABON
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      FIREBASE_PROJECT_ID: artabon-4c32c
+      VITE_FIREBASE_CONFIG: ${{ vars.FIREBASE_WEB_CONFIG || secrets.FIREBASE_WEB_CONFIG }}
+      VITE_PUBLIC_APP_URL: https://artabon-4c32c.web.app
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - run: npm ci
+
+      - run: node scripts/check-deploy.mjs "$FIREBASE_PROJECT_ID"
+
+      - run: npm run lint
+
+      - run: npm test
+
+      - run: npm run build
+
+      - name: Deploy to Firebase
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          test -n "$FIREBASE_SERVICE_ACCOUNT"
+          KEY_FILE="$RUNNER_TEMP/firebase-key.json"
+          umask 077
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$KEY_FILE"
+          trap 'rm -f "$KEY_FILE"' EXIT
+          export GOOGLE_APPLICATION_CREDENTIALS="$KEY_FILE"
+          npx firebase deploy --project "$FIREBASE_PROJECT_ID" --only firestore:rules,firestore:indexes,hosting --non-interactive
