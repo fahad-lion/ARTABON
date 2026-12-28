@@ -1,0 +1,6 @@
+{
+  "name": "ارطبون ARTABON",
+  "description": "لعبة مسابقات وأسئلة وأجوبة مباشرة بين الأهل والأصدقاء باللغة العربية بالكامل، مع لوحة صدارة لحظية وإدارة كاملة للمضيف.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

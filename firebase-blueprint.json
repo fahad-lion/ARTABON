@@ -1,0 +1,280 @@
+{
+  "entities": {
+    "Game": {
+      "title": "Game",
+      "description": "A live quiz competition room controlled exclusively by its authenticated host.",
+      "type": "object",
+      "properties": {
+        "roomCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[A-Z0-9]{6}$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "hostUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "hostName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "status": {
+          "type": "string",
+          "enum": ["waiting", "question_open", "question_reveal", "finished"]
+        },
+        "categories": {
+          "type": "array",
+          "description": "Bounded list of 1 to 3 selected quiz categories."
+        },
+        "timerSeconds": {
+          "type": "integer",
+          "description": "Seconds allowed per question (0, 15, 20, 30, 45, or 60)."
+        },
+        "allowLateJoin": {
+          "type": "boolean"
+        },
+        "totalQuestions": {
+          "type": "integer"
+        },
+        "currentQuestionIndex": {
+          "type": "integer"
+        },
+        "currentQuestionId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "questionStartedAtMs": {
+          "type": "integer"
+        },
+        "revealedCorrectIndex": {
+          "type": "integer"
+        },
+        "revealedExplanation": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "lastGradedQuestionId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "lastOptionCounts": {
+          "type": "array",
+          "description": "Fixed 4-element array of answer counts per option."
+        },
+        "lastRoundTotalAnswers": {
+          "type": "integer"
+        },
+        "lastRoundCorrectCount": {
+          "type": "integer"
+        },
+        "roundNumber": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "roomCode",
+        "title",
+        "hostUid",
+        "hostName",
+        "status",
+        "categories",
+        "timerSeconds",
+        "allowLateJoin",
+        "totalQuestions",
+        "currentQuestionIndex",
+        "currentQuestionId",
+        "questionStartedAtMs",
+        "revealedCorrectIndex",
+        "revealedExplanation",
+        "lastGradedQuestionId",
+        "lastOptionCounts",
+        "lastRoundTotalAnswers",
+        "lastRoundCorrectCount",
+        "roundNumber",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Question": {
+      "title": "Question",
+      "description": "Public question prompt and 4 answer options without the secret answer key.",
+      "type": "object",
+      "properties": {
+        "questionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 260
+        },
+        "category": {
+          "type": "string",
+          "enum": ["religious", "cultural", "general"]
+        },
+        "options": {
+          "type": "array",
+          "description": "Exactly 4 answer option strings (1-120 chars each)."
+        },
+        "orderIndex": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["questionId", "text", "category", "options", "orderIndex", "createdAt"]
+    },
+    "QuestionKey": {
+      "title": "QuestionKey",
+      "description": "Private host-only answer key preventing participants from reading correctIndex before reveal.",
+      "type": "object",
+      "properties": {
+        "questionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "correctIndex": {
+          "type": "integer"
+        },
+        "explanation": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["questionId", "correctIndex", "explanation", "createdAt"]
+    },
+    "Participant": {
+      "title": "Participant",
+      "description": "A joined player inside a game room. Starts with score 0; only the host may update scores.",
+      "type": "object",
+      "properties": {
+        "participantId": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "avatarColor": {
+          "type": "string",
+          "enum": ["emerald", "gold", "navy", "teal", "slate", "amber", "burgundy"]
+        },
+        "score": {
+          "type": "integer"
+        },
+        "correctCount": {
+          "type": "integer"
+        },
+        "answeredCount": {
+          "type": "integer"
+        },
+        "lastAnswerCorrect": {
+          "type": "boolean"
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "participantId",
+        "name",
+        "avatarColor",
+        "score",
+        "correctCount",
+        "answeredCount",
+        "lastAnswerCorrect",
+        "joinedAt"
+      ]
+    },
+    "Answer": {
+      "title": "Answer",
+      "description": "Immutable submission by a participant for a specific question and round.",
+      "type": "object",
+      "properties": {
+        "answerId": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 140,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "questionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "participantId": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "selectedIndex": {
+          "type": "integer"
+        },
+        "roundNumber": {
+          "type": "integer"
+        },
+        "submittedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["answerId", "questionId", "participantId", "selectedIndex", "roundNumber", "submittedAt"]
+    }
+  },
+  "firestore": {
+    "/games/{roomCode}": {
+      "schema": { "$ref": "#/entities/Game" },
+      "description": "Game room metadata, host ownership, live status, and revealed round results."
+    },
+    "/games/{roomCode}/questions/{questionId}": {
+      "schema": { "$ref": "#/entities/Question" },
+      "description": "Public question prompts and 4 options managed solely by the host."
+    },
+    "/games/{roomCode}/questionKeys/{questionId}": {
+      "schema": { "$ref": "#/entities/QuestionKey" },
+      "description": "Host-only private answer keys and explanations."
+    },
+    "/games/{roomCode}/participants/{participantId}": {
+      "schema": { "$ref": "#/entities/Participant" },
+      "description": "Joined players and host-verified scores for live leaderboard display."
+    },
+    "/games/{roomCode}/answers/{answerId}": {
+      "schema": { "$ref": "#/entities/Answer" },
+      "description": "Immutable participant answer submissions for the active question."
+    }
+  }
+}

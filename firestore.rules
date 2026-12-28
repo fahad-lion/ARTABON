@@ -1,0 +1,427 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: Default-deny all unmatched paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedHost() {
+      return isSignedIn() && request.auth.token.email_verified == true && request.auth.token.firebase.sign_in_provider == 'google.com';
+    }
+
+    function isValidRoomCode(code) {
+      return code is string && code.size() == 6 && code.matches('^[A-Z0-9]{6}$');
+    }
+
+    function isValidQuestionId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidParticipantId(id) {
+      return id is string && id.size() >= 8 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidAnswerId(id) {
+      return id is string && id.size() >= 10 && id.size() <= 140 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function gameDocPath(roomCode) {
+      return /databases/$(database)/documents/games/$(roomCode);
+    }
+
+    function getGameData(roomCode) {
+      return get(gameDocPath(roomCode)).data;
+    }
+
+    function isGameHost(roomCode) {
+      return isVerifiedHost()
+        && exists(gameDocPath(roomCode))
+        && getGameData(roomCode).hostUid == request.auth.uid;
+    }
+
+    // --- Validation Blueprints ---
+    function isValidCategories(list) {
+      return list is list
+        && list.size() >= 1
+        && list.size() <= 3
+        && list[0] is string
+        && list.hasOnly(['religious', 'cultural', 'general']);
+    }
+
+    function isValidOptionCounts(list) {
+      return list is list
+        && list.size() == 4
+        && list[0] is int && list[0] >= 0 && list[0] <= 500
+        && list[1] is int && list[1] >= 0 && list[1] <= 500
+        && list[2] is int && list[2] >= 0 && list[2] <= 500
+        && list[3] is int && list[3] >= 0 && list[3] <= 500;
+    }
+
+    function isValidGame(data) {
+      return data.keys().hasAll([
+          'roomCode', 'title', 'hostUid', 'hostName', 'status',
+          'categories', 'timerSeconds', 'allowLateJoin',
+          'totalQuestions', 'currentQuestionIndex', 'currentQuestionId',
+          'questionStartedAtMs', 'revealedCorrectIndex', 'revealedExplanation',
+          'lastGradedQuestionId', 'lastOptionCounts', 'lastRoundTotalAnswers',
+          'lastRoundCorrectCount', 'roundNumber', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'roomCode', 'title', 'hostUid', 'hostName', 'status',
+          'categories', 'timerSeconds', 'allowLateJoin',
+          'totalQuestions', 'currentQuestionIndex', 'currentQuestionId',
+          'questionStartedAtMs', 'revealedCorrectIndex', 'revealedExplanation',
+          'lastGradedQuestionId', 'lastOptionCounts', 'lastRoundTotalAnswers',
+          'lastRoundCorrectCount', 'roundNumber', 'createdAt', 'updatedAt'
+        ])
+        && isValidRoomCode(data.roomCode)
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 80
+        && data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128
+        && data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 50
+        && data.status in ['waiting', 'question_open', 'question_reveal', 'finished']
+        && isValidCategories(data.categories)
+        && data.timerSeconds is int && data.timerSeconds in [0, 15, 20, 30, 45, 60]
+        && data.allowLateJoin is bool
+        && data.totalQuestions is int && data.totalQuestions >= 0 && data.totalQuestions <= 100
+        && data.currentQuestionIndex is int && data.currentQuestionIndex >= -1 && data.currentQuestionIndex <= 99
+        && (data.currentQuestionId == '' || isValidQuestionId(data.currentQuestionId))
+        && data.questionStartedAtMs is int && data.questionStartedAtMs >= 0
+        && data.revealedCorrectIndex is int && data.revealedCorrectIndex >= -1 && data.revealedCorrectIndex <= 3
+        && data.revealedExplanation is string && data.revealedExplanation.size() <= 300
+        && (data.lastGradedQuestionId == '' || isValidQuestionId(data.lastGradedQuestionId))
+        && isValidOptionCounts(data.lastOptionCounts)
+        && data.lastRoundTotalAnswers is int && data.lastRoundTotalAnswers >= 0 && data.lastRoundTotalAnswers <= 500
+        && data.lastRoundCorrectCount is int && data.lastRoundCorrectCount >= 0 && data.lastRoundCorrectCount <= 500
+        && data.roundNumber is int && data.roundNumber >= 1 && data.roundNumber <= 100
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidQuestion(data, questionId) {
+      return data.keys().hasAll(['questionId', 'text', 'category', 'options', 'orderIndex', 'createdAt'])
+        && data.keys().hasOnly(['questionId', 'text', 'category', 'options', 'orderIndex', 'createdAt'])
+        && isValidQuestionId(data.questionId)
+        && data.questionId == questionId
+        && data.text is string && data.text.size() >= 4 && data.text.size() <= 260
+        && data.category in ['religious', 'cultural', 'general']
+        && data.options is list && (data.options.size() == 0 || (data.options.size() == 4
+        && data.options[0] is string && data.options[0].size() >= 1 && data.options[0].size() <= 120
+        && data.options[1] is string && data.options[1].size() >= 1 && data.options[1].size() <= 120
+        && data.options[2] is string && data.options[2].size() >= 1 && data.options[2].size() <= 120
+        && data.options[3] is string && data.options[3].size() >= 1 && data.options[3].size() <= 120))
+        && data.orderIndex is int && data.orderIndex >= 0 && data.orderIndex <= 99
+        && data.createdAt is timestamp;
+    }
+
+    function isValidQuestionKey(data, questionId) {
+      return data.keys().hasAll(['questionId', 'correctIndex', 'explanation', 'createdAt'])
+        && data.keys().hasOnly(['questionId', 'correctIndex', 'correctText', 'explanation', 'createdAt'])
+        && isValidQuestionId(data.questionId)
+        && data.questionId == questionId
+        && data.correctIndex is int && data.correctIndex >= -1 && data.correctIndex <= 3
+        && (data.correctIndex >= 0 || (data.correctText is string && data.correctText.size() >= 1 && data.correctText.size() <= 120))
+        && data.explanation is string && data.explanation.size() <= 300
+        && data.createdAt is timestamp;
+    }
+
+    function isValidParticipant(data, participantId) {
+      return data.keys().hasAll([
+          'participantId', 'name', 'avatarColor',
+          'score', 'correctCount', 'answeredCount', 'lastAnswerCorrect', 'joinedAt'
+        ])
+        && data.keys().hasOnly([
+          'participantId', 'name', 'avatarColor',
+          'score', 'correctCount', 'answeredCount', 'lastAnswerCorrect', 'joinedAt'
+        ])
+        && isValidParticipantId(data.participantId)
+        && data.participantId == participantId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 30
+        && data.avatarColor in ['emerald', 'gold', 'navy', 'teal', 'slate', 'amber', 'burgundy']
+        && data.score is int && data.score >= 0 && data.score <= 500
+        && data.correctCount is int && data.correctCount >= 0 && data.correctCount <= 500
+        && data.answeredCount is int && data.answeredCount >= 0 && data.answeredCount <= 500
+        && data.lastAnswerCorrect is bool
+        && data.joinedAt is timestamp;
+    }
+
+    function isValidAnswer(data, answerId) {
+      return data.keys().hasAll([
+          'answerId', 'questionId', 'participantId', 'selectedIndex', 'roundNumber', 'submittedAt'
+        ])
+        && data.keys().hasOnly([
+          'answerId', 'questionId', 'participantId', 'selectedIndex', 'answerText', 'roundNumber', 'submittedAt'
+        ])
+        && isValidAnswerId(data.answerId)
+        && data.answerId == answerId
+        && isValidQuestionId(data.questionId)
+        && isValidParticipantId(data.participantId)
+        && data.selectedIndex is int && data.selectedIndex >= -1 && data.selectedIndex <= 3
+        && (data.selectedIndex >= 0 || (data.answerText is string && data.answerText.size() > 0 && data.answerText.size() <= 120))
+        && data.roundNumber is int && data.roundNumber >= 1 && data.roundNumber <= 100
+        && data.submittedAt is timestamp;
+    }
+
+    // --- /games/{roomCode} ---
+    match /games/{roomCode} {
+      // Exact room lookup via shared invite link (6-char uppercase alphanumeric code required)
+      allow get: if isValidRoomCode(roomCode);
+
+      // Listing rooms is strictly restricted to the authenticated host's own rooms
+      allow list: if isVerifiedHost() && existing().hostUid == request.auth.uid;
+
+      // Only verified Google-signed-in hosts can create a game room
+      allow create: if isVerifiedHost()
+        && isValidRoomCode(roomCode)
+        && isValidGame(incoming())
+        && incoming().roomCode == roomCode
+        && incoming().hostUid == request.auth.uid
+        && incoming().status == 'waiting'
+        && incoming().currentQuestionIndex == -1
+        && incoming().revealedCorrectIndex == -1
+        && incoming().roundNumber == 1
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      // Action-based update strictly restricted to the room host
+      allow update: if isVerifiedHost()
+        && isValidRoomCode(roomCode)
+        && isValidGame(incoming())
+        && existing().hostUid == request.auth.uid
+        && incoming().hostUid == existing().hostUid
+        && incoming().roomCode == existing().roomCode
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Update room settings or question count
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'categories', 'timerSeconds', 'allowLateJoin', 'totalQuestions', 'updatedAt'
+          ]) ||
+          // Action: Open a question (start or advance)
+          (
+            incoming().status == 'question_open'
+            && incoming().revealedCorrectIndex == -1
+            && incoming().revealedExplanation == ''
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'currentQuestionIndex', 'currentQuestionId',
+              'questionStartedAtMs', 'revealedCorrectIndex', 'revealedExplanation',
+              'lastOptionCounts', 'lastRoundTotalAnswers', 'lastRoundCorrectCount', 'updatedAt'
+            ])
+          ) ||
+          // Action: Reveal answer and record round stats after grading
+          (
+            existing().status == 'question_open'
+            && incoming().status == 'question_reveal'
+                        && incoming().lastGradedQuestionId == existing().currentQuestionId
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'revealedCorrectIndex', 'revealedExplanation',
+              'lastGradedQuestionId', 'lastOptionCounts', 'lastRoundTotalAnswers',
+              'lastRoundCorrectCount', 'updatedAt'
+            ])
+          ) ||
+          // Action: Finish the game
+          (
+            incoming().status == 'finished'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          ) ||
+          // Action: Replay / reset game for a fresh round
+          (
+            incoming().status == 'waiting'
+            && incoming().currentQuestionIndex == -1
+            && incoming().currentQuestionId == ''
+            && incoming().revealedCorrectIndex == -1
+            && incoming().revealedExplanation == ''
+            && incoming().lastGradedQuestionId == ''
+            && incoming().roundNumber == existing().roundNumber + 1
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'currentQuestionIndex', 'currentQuestionId',
+              'questionStartedAtMs', 'revealedCorrectIndex', 'revealedExplanation',
+              'lastGradedQuestionId', 'lastOptionCounts', 'lastRoundTotalAnswers',
+              'lastRoundCorrectCount', 'roundNumber', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isVerifiedHost()
+        && isValidRoomCode(roomCode)
+        && existing().hostUid == request.auth.uid;
+
+      // --- /games/{roomCode}/questions/{questionId} (Public prompts, no answer key) ---
+      match /questions/{questionId} {
+        allow get: if isValidRoomCode(roomCode)
+          && isValidQuestionId(questionId)
+          && exists(gameDocPath(roomCode))
+          && (isGameHost(roomCode) || getGameData(roomCode).currentQuestionId == questionId);
+
+        allow list: if isGameHost(roomCode);
+
+        allow create: if isVerifiedHost()
+          && isValidRoomCode(roomCode)
+          && isValidQuestionId(questionId)
+          && isValidQuestion(incoming(), questionId)
+          && incoming().createdAt == request.time
+          && isGameHost(roomCode);
+
+        allow update: if isVerifiedHost()
+          && isValidRoomCode(roomCode)
+          && isValidQuestionId(questionId)
+          && isValidQuestion(incoming(), questionId)
+          && incoming().questionId == existing().questionId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['text', 'category', 'options', 'orderIndex'])
+          && isGameHost(roomCode);
+
+        allow delete: if isVerifiedHost()
+          && isValidRoomCode(roomCode)
+          && isValidQuestionId(questionId)
+          && isGameHost(roomCode);
+      }
+
+      // --- /games/{roomCode}/questionKeys/{questionId} (Host-ONLY private answer key) ---
+      match /questionKeys/{questionId} {
+        allow get: if isVerifiedHost()
+          && isValidRoomCode(roomCode)
+          && isValidQuestionId(questionId)
+          && isGameHost(roomCode);
+
+        allow list: if isVerifiedHost()
+          && isValidRoomCode(roomCode)
+          && isGameHost(roomCode);
+
+        allow create: if isVerifiedHost()
+          && isValidRoomCode(roomCode)
+          && isValidQuestionId(questionId)
+          && isValidQuestionKey(incoming(), questionId)
+          && incoming().createdAt == request.time
+          && isGameHost(roomCode);
+
+        allow update: if isVerifiedHost()
+          && isValidRoomCode(roomCode)
+          && isValidQuestionId(questionId)
+          && isValidQuestionKey(incoming(), questionId)
+          && incoming().questionId == existing().questionId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['correctIndex', 'correctText', 'explanation'])
+          && isGameHost(roomCode);
+
+        allow delete: if isVerifiedHost()
+          && isValidRoomCode(roomCode)
+          && isValidQuestionId(questionId)
+          && isGameHost(roomCode);
+      }
+
+      // --- /games/{roomCode}/participants/{participantId} ---
+      match /participants/{participantId} {
+        allow get: if isValidRoomCode(roomCode)
+          && isValidParticipantId(participantId)
+          && exists(gameDocPath(roomCode));
+
+        // Live leaderboard visible to all members inside the specific room
+        allow list: if isValidRoomCode(roomCode)
+          && exists(gameDocPath(roomCode));
+
+        // Frictionless join via invite link: MUST start with score 0 and zero counters
+        allow create: if isSignedIn() && participantId == 'p_' + request.auth.uid
+          && isValidRoomCode(roomCode)
+          && isValidParticipantId(participantId)
+          && isValidParticipant(incoming(), participantId)
+          && incoming().score == 0
+          && incoming().correctCount == 0
+          && incoming().answeredCount == 0
+          && incoming().lastAnswerCorrect == false
+          && incoming().joinedAt == request.time
+          && exists(gameDocPath(roomCode))
+          && getGameData(roomCode).status != 'finished'
+          && (getGameData(roomCode).status == 'waiting' || getGameData(roomCode).allowLateJoin == true);
+
+        // ONLY the host can update participant scores/stats or replay resets
+        allow update: if isVerifiedHost()
+          && isValidRoomCode(roomCode)
+          && isValidParticipantId(participantId)
+          && isValidParticipant(incoming(), participantId)
+          && incoming().participantId == existing().participantId
+          && incoming().joinedAt == existing().joinedAt
+          && (
+            (
+              // Award strictly +1 point for a correct answer or 0 otherwise
+              incoming().score >= existing().score
+              && incoming().score <= existing().score + 1
+              && incoming().correctCount >= existing().correctCount
+              && incoming().correctCount <= existing().correctCount + 1
+              && incoming().answeredCount >= existing().answeredCount
+              && incoming().answeredCount <= existing().answeredCount + 1
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'score', 'correctCount', 'answeredCount', 'lastAnswerCorrect'
+              ])
+            ) ||
+            (
+              // Full score reset on game replay
+              incoming().score == 0
+              && incoming().correctCount == 0
+              && incoming().answeredCount == 0
+              && incoming().lastAnswerCorrect == false
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'score', 'correctCount', 'answeredCount', 'lastAnswerCorrect'
+              ])
+            )
+          )
+          && isGameHost(roomCode);
+
+        // ONLY the host can remove a participant
+        allow delete: if isVerifiedHost()
+          && isValidRoomCode(roomCode)
+          && isValidParticipantId(participantId)
+          && isGameHost(roomCode);
+      }
+
+      // --- /games/{roomCode}/answers/{answerId} ---
+      match /answers/{answerId} {
+        allow get: if isValidRoomCode(roomCode)
+          && isValidAnswerId(answerId)
+          && (isGameHost(roomCode) || (isSignedIn() && answerId.matches('^[a-zA-Z0-9_-]+_p_' + request.auth.uid + '$')));
+
+        allow list: if isGameHost(roomCode);
+
+        // Participant submits strictly ONE immutable answer per round+question+participant
+        allow create: if isSignedIn() && incoming().participantId == 'p_' + request.auth.uid
+          && isValidRoomCode(roomCode)
+          && isValidAnswerId(answerId)
+          && isValidAnswer(incoming(), answerId)
+          && incoming().submittedAt == request.time
+          && answerId == string(incoming().roundNumber) + '_' + incoming().questionId + '_' + incoming().participantId
+          && exists(gameDocPath(roomCode))
+          && getGameData(roomCode).status == 'question_open'
+          && getGameData(roomCode).currentQuestionId == incoming().questionId
+          && getGameData(roomCode).roundNumber == incoming().roundNumber
+          && (getGameData(roomCode).timerSeconds == 0 || request.time.toMillis() <= getGameData(roomCode).questionStartedAtMs + getGameData(roomCode).timerSeconds * 1000)
+          && ((get(/databases/$(database)/documents/games/$(roomCode)/questions/$(incoming().questionId)).data.options.size() == 0 && incoming().selectedIndex == -1)
+              || (get(/databases/$(database)/documents/games/$(roomCode)/questions/$(incoming().questionId)).data.options.size() == 4 && incoming().selectedIndex >= 0))
+          && exists(/databases/$(database)/documents/games/$(roomCode)/participants/$(incoming().participantId));
+
+        // Answers cannot be modified after submission
+        allow update: if false;
+
+        // Only the host may delete answers (during replay reset or participant removal)
+        allow delete: if isVerifiedHost()
+          && isValidRoomCode(roomCode)
+          && isValidAnswerId(answerId)
+          && isGameHost(roomCode);
+      }
+    }
+  }
+}
