@@ -5,10 +5,12 @@ on:
 
 permissions:
   contents: read
+  id-token: write
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
+
     env:
       FIREBASE_PROJECT_ID: artabon-4c32c
       VITE_FIREBASE_CONFIG: ${{ vars.FIREBASE_WEB_CONFIG || secrets.FIREBASE_WEB_CONFIG }}
@@ -31,14 +33,13 @@ jobs:
 
       - run: npm run build
 
+      - name: Authenticate Google Cloud
+        uses: google-github-actions/auth@v3
+        with:
+          project_id: artabon-4c32c
+          workload_identity_provider: projects/171890232927/locations/global/workloadIdentityPools/artabon-github/providers/github
+          service_account: artabon-deploy@artabon-4c32c.iam.gserviceaccount.com
+
       - name: Deploy to Firebase
-        env:
-          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: |
-          test -n "$FIREBASE_SERVICE_ACCOUNT"
-          KEY_FILE="$RUNNER_TEMP/firebase-key.json"
-          umask 077
-          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$KEY_FILE"
-          trap 'rm -f "$KEY_FILE"' EXIT
-          export GOOGLE_APPLICATION_CREDENTIALS="$KEY_FILE"
           npx firebase deploy --project "$FIREBASE_PROJECT_ID" --only firestore:rules,firestore:indexes,hosting --non-interactive
